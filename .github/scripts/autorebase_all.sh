@@ -21,7 +21,7 @@
 set -euo pipefail
 
 REMOTE="${GIT_REMOTE:-origin}"
-TARGET="${TARGET_BRANCH:-main}"
+TARGET="${TARGET_BRANCH:-master}"
 WHITELIST_REGEX="${BRANCH_WHITELIST_REGEX:-^test/|^automerge/}"
 DRY_RUN="${DRY_RUN:-true}"
 GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-ci-rebase-bot}"
