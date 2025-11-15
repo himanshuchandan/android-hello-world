@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# .github/scripts/autorebase_all.sh
+# Auto-rebase using per-branch git worktrees; robust temp workspace creation + cleanup.
 set -euo pipefail
 
 REMOTE="${GIT_REMOTE:-origin}"
@@ -12,25 +14,33 @@ GITHUB_REPO="${GITHUB_REPO:-}"
 USE_SSH="${USE_SSH:-false}"
 
 if [ -z "$GIT_TOKEN" ] || [ -z "$GITHUB_REPO" ]; then
-  echo "ERROR: GIT_TOKEN and GITHUB_REPO must be set"
+  echo "ERROR: GIT_TOKEN and GITHUB_REPO must be set in environment"
   exit 1
 fi
 
-# ---------------------------------------
-# FIX: 100% safe temp workspace creation
-# ---------------------------------------
+# Create a unique temp workspace and ensure it's cleaned up on exit
 BASE_TMP="$(mktemp -d)"
 TMP_REPO="$BASE_TMP/repo"
 WT_BASE="$BASE_TMP/worktrees"
+
+cleanup() {
+  rc=$?
+  # only attempt removal if BASE_TMP is defined and exists
+  if [ -n "${BASE_TMP:-}" ] && [ -d "${BASE_TMP}" ]; then
+    rm -rf "${BASE_TMP}" || true
+  fi
+  # exit with original return code
+  exit "$rc"
+}
+trap cleanup EXIT
 
 mkdir -p "$TMP_REPO"
 mkdir -p "$WT_BASE"
 
 echo "Cloning repo into isolated workspace: $TMP_REPO"
 
-# Use HTTPS-token based clone
+# Use HTTPS-token based clone so CI can push & call API without SSH keys
 CLONE_URL="https://x-access-token:${GIT_TOKEN}@github.com/${GITHUB_REPO}.git"
-
 git clone --no-tags --no-single-branch "$CLONE_URL" "$TMP_REPO"
 cd "$TMP_REPO"
 
@@ -48,7 +58,7 @@ BRANCHES=$(git for-each-ref --format='%(refname:short)' refs/remotes/"$REMOTE" |
 
 if [ -z "$BRANCHES" ]; then
   echo "No remote branches found. Cleaning up and exiting."
-  cd / && rm -rf "$TMP_DIR"
+  # cleanup will run via trap
   exit 0
 fi
 
@@ -66,7 +76,6 @@ create_github_issue() {
   body+="_This issue was created automatically by the rebase workflow._"
 
   payload=$(jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b}')
-  # create the issue via GitHub API using the GIT_TOKEN
   curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
     -H "Authorization: Bearer ${GIT_TOKEN}" \
     -H "Accept: application/vnd.github+json" \
@@ -100,7 +109,7 @@ for branch in $BRANCHES; do
   # Ensure target ref in this clone is up-to-date
   git fetch "$REMOTE" "$TARGET":"refs/remotes/$REMOTE/$TARGET" || true
 
-  # Attempt non-interactive rebase onto origin/master (default)
+  # Attempt non-interactive rebase onto target
   if git rebase "refs/remotes/$REMOTE/$TARGET"; then
     echo "Rebase successful for $branch"
 
@@ -142,8 +151,6 @@ for branch in $BRANCHES; do
   fi
 done
 
-# Final cleanup of the cloned repo
-cd / || true
-rm -rf "$TMP_DIR"
-
-echo -e "\nAll branches processed. Temporary workspace removed."
+echo -e "\nAll branches processed. Temporary workspace will be removed by cleanup."
+# exit normally (trap will cleanup)
+exit 0
