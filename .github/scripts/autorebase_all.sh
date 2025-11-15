@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# .github/scripts/autorebase_all.sh
-# Auto-rebase using per-branch git worktrees to avoid modifying the runner's primary checkout.
-# Defaults:
-#   TARGET_BRANCH -> master
-#   Token variable -> GIT_TOKEN
-#
-# Required env:
-#   GIT_TOKEN       -> token with repo & issues scope (in Actions set to secrets.GIT_TOKEN)
-#   GITHUB_REPO     -> owner/repo (e.g. my-org/my-repo) (in Actions use github.repository)
-#
-# Optional env (defaults shown):
-#   GIT_REMOTE                -> origin
-#   TARGET_BRANCH             -> master
-#   BRANCH_WHITELIST_REGEX    -> ^test/|^automerge/
-#   DRY_RUN                   -> true
-#   GIT_AUTHOR_NAME           -> ci-rebase-bot
-#   GIT_AUTHOR_EMAIL          -> ci-rebase-bot@example.com
-#   USE_SSH                   -> false
 set -euo pipefail
 
 REMOTE="${GIT_REMOTE:-origin}"
@@ -29,23 +11,28 @@ GIT_TOKEN="${GIT_TOKEN:-}"
 GITHUB_REPO="${GITHUB_REPO:-}"
 USE_SSH="${USE_SSH:-false}"
 
-# Basic validation
 if [ -z "$GIT_TOKEN" ] || [ -z "$GITHUB_REPO" ]; then
-  echo "ERROR: GIT_TOKEN and GITHUB_REPO must be set in environment"
+  echo "ERROR: GIT_TOKEN and GITHUB_REPO must be set"
   exit 1
 fi
 
-# Create temporary workspace for the repo clone
-TMP_DIR="$(mktemp -d /tmp/rebase-repo-XXXXXX)"
-WT_BASE="$TMP_DIR/worktrees"
+# ---------------------------------------
+# FIX: 100% safe temp workspace creation
+# ---------------------------------------
+BASE_TMP="$(mktemp -d)"
+TMP_REPO="$BASE_TMP/repo"
+WT_BASE="$BASE_TMP/worktrees"
+
+mkdir -p "$TMP_REPO"
 mkdir -p "$WT_BASE"
 
-echo "Cloning repo into temporary workspace: $TMP_DIR"
+echo "Cloning repo into isolated workspace: $TMP_REPO"
 
-# Use token-based HTTPS so pushes and API calls work inside CI without SSH setup.
+# Use HTTPS-token based clone
 CLONE_URL="https://x-access-token:${GIT_TOKEN}@github.com/${GITHUB_REPO}.git"
-git clone --no-tags --no-single-branch "$CLONE_URL" "$TMP_DIR"
-cd "$TMP_DIR"
+
+git clone --no-tags --no-single-branch "$CLONE_URL" "$TMP_REPO"
+cd "$TMP_REPO"
 
 # Ensure we have all refs needed for rebase
 git fetch "$REMOTE" --prune
