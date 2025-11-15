@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # .github/scripts/autorebase_all.sh
 # Auto-rebase selected remote branches onto a target branch (e.g. main).
-# - Designed to be run inside GitHub Actions (or any CI) with GITHUB_TOKEN available.
+# - Designed to be run inside GitHub Actions (or any CI) with GIT_TOKEN available.
 # - Pushes using --force-with-lease (unless DRY_RUN=true).
 # - On rebase or push failure, creates a GitHub Issue to notify the branch owner.
 #
 # Required env (set by workflow):
-#   GITHUB_TOKEN      -> token with repo and issues scope (in Actions use secrets.GITHUB_TOKEN)
+#   GIT_TOKEN      -> token with repo and issues scope (in Actions use secrets.GIT_TOKEN)
 #   GITHUB_REPO       -> owner/repo (e.g. my-org/my-repo) (in Actions use github.repository)
 #
 # Optional env (defaults shown):
@@ -26,13 +26,13 @@ WHITELIST_REGEX="${BRANCH_WHITELIST_REGEX:-^test/|^automerge/}"
 DRY_RUN="${DRY_RUN:-true}"
 GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-ci-rebase-bot}"
 GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-ci-rebase-bot@example.com}"
-GITHUB_TOKEN="${GITHUB_TOKEN:-}"
+GIT_TOKEN="${GIT_TOKEN:-}"
 GITHUB_REPO="${GITHUB_REPO:-}"
 USE_SSH="${USE_SSH:-false}"
 
 # Basic validation
-if [ -z "$GITHUB_TOKEN" ] || [ -z "$GITHUB_REPO" ]; then
-  echo "ERROR: GITHUB_TOKEN and GITHUB_REPO must be set in environment"
+if [ -z "$GIT_TOKEN" ] || [ -z "$GITHUB_REPO" ]; then
+  echo "ERROR: GIT_TOKEN and GITHUB_REPO must be set in environment"
   exit 1
 fi
 
@@ -43,7 +43,7 @@ git config user.email "$GIT_AUTHOR_EMAIL"
 # If not using SSH, set origin to HTTPS using token for pushes & API calls.
 if [ "$USE_SSH" != "true" ]; then
   # Overwrite remote URL to use token-based HTTPS. This avoids SSH key setup on runners.
-  git remote set-url "$REMOTE" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPO}.git"
+  git remote set-url "$REMOTE" "https://x-access-token:${GIT_TOKEN}@github.com/${GITHUB_REPO}.git"
 fi
 
 echo "Fetching remote refs..."
@@ -75,7 +75,7 @@ create_github_issue() {
   payload=$(jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b}')
   # create the issue
   curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
-    -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+    -H "Authorization: Bearer ${GIT_TOKEN}" \
     -H "Accept: application/vnd.github+json" \
     -d "$payload" >/dev/null
 
