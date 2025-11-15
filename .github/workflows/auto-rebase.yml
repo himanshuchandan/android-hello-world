@@ -1,0 +1,37 @@
+name: Auto-rebase branches on main update
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: write     # allow pushes
+  issues: write       # allow creating issues
+
+jobs:
+  autorebase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # needed to access all branches and history
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Ensure script is executable
+        run: chmod +x .github/scripts/autorebase_all.sh
+
+      - name: Run autorebase script
+        env:
+          GIT_REMOTE: "origin"
+          TARGET_BRANCH: "master"
+          BRANCH_WHITELIST_REGEX: "^newww|^automerge/"  # tune as needed
+          DRY_RUN: "false"       # set to "false" to allow pushes
+          GIT_AUTHOR_NAME: "himanshu"
+          GIT_AUTHOR_EMAIL: "ci-rebase-bot@example.com"
+          GIT_TOKEN: ${{ secrets.GIT_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}       # owner/repo
+        run: .github/scripts/autorebase_all.sh
