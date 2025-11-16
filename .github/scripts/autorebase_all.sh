@@ -211,7 +211,8 @@ for branch in $BRANCHES; do
     fi
 
     # Attempt to push with lease
-    if git push "$REMOTE" "HEAD:$branch" --force-with-lease; then
+    #if git push "$REMOTE" "HEAD:$branch" --force-with-lease; then
+    if git push "$REMOTE" "HEAD:$branch" --force; then
       echo "Pushed rebased $branch"
     else
       echo "Push failed for $branch — possible remote race. Notifying owner."
