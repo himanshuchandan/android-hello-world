@@ -3,6 +3,8 @@
 # ------------------------------
 #new change checking rebase feature
 #comment from master branche
+#comment from master branch
+#from newww
 FROM openjdk:17-jdk-slim
 
 # Install required dependencies
