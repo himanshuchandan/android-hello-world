@@ -79,8 +79,6 @@ create_github_issue() {
   body_base+="_This issue was created automatically by the rebase workflow._"
 
   echo "Looking up commit author for ${tip_sha}..."
-
-  # Get commit info to extract author login (if available)
   commit_resp=$(curl -sS -H "Authorization: Bearer ${GIT_TOKEN}" \
     -H "Accept: application/vnd.github+json" \
     "https://api.github.com/repos/${GITHUB_REPO}/commits/${tip_sha}") || {
@@ -101,8 +99,9 @@ create_github_issue() {
 
   # Try creating the issue — prefer to assign if we have author_login
   if [ -n "$author_login" ]; then
-    payload_with_assignee=$(jq -n --arg t "$title" --arg b "$body_base" --argjson a "[\"$author_login\"]" \
-      '{title: $t, body: $b, assignees: ($a|fromjson)}')
+    # Build payload with assignees correctly (use --arg and create array inside jq)
+    payload_with_assignee=$(jq -n --arg t "$title" --arg b "$body_base" --arg a "$author_login" \
+      '{title: $t, body: $b, assignees: [$a]}')
 
     echo "Attempting to create issue with assignee ${author_login}..."
     resp=$(curl -w "%{http_code}" -sS -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
