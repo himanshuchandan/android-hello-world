@@ -67,56 +67,110 @@ echo "Found remote branches:"
 echo "$BRANCHES"
 
 # Helper: create GitHub issue to notify owner
-create_github_issue() {
+create_github_issue_assign() {
   local branch="$1"
   local tip_sha="$2"
   local title="Auto-rebase conflict on branch: ${branch}"
-  local body="Auto-rebase attempted for branch **${branch}** onto **${TARGET}** and encountered conflicts or failed to push.\n\n"
-  body+="**Branch tip commit:** ${tip_sha}\n\n"
-  body+="Please resolve the conflicts locally and push the updated branch. The workflow aborted the rebase to avoid rewriting in-flight work.\n\n"
-  body+="_This issue was created automatically by the rebase workflow._"
 
-  local payload
-  payload=$(jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b}')
+  # Compose base body
+  local body_base="Auto-rebase attempted for branch **${branch}** onto **${TARGET}** and encountered conflicts or failed to push.\n\n"
+  body_base+="**Branch tip commit:** ${tip_sha}\n\n"
+  body_base+="Please resolve the conflicts locally and push the updated branch. The workflow aborted the rebase to avoid rewriting in-flight work.\n\n"
+  body_base+="_This issue was created automatically by the rebase workflow._"
 
-  echo "Creating GitHub issue in repo: ${GITHUB_REPO} (branch: ${branch})"
+  echo "Looking up commit author for ${tip_sha}..."
 
-  # Do a single attempt, capture HTTP status and body
-  resp=$(curl -w "%{http_code}" -sS -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
-    -H "Authorization: Bearer ${GIT_TOKEN}" \
+  # Get commit info to extract author login (if available)
+  commit_resp=$(curl -sS -H "Authorization: Bearer ${GIT_TOKEN}" \
     -H "Accept: application/vnd.github+json" \
-    -d "$payload") || {
-      echo "curl failed when attempting to create issue for ${branch}"
-      echo "curl error output: $resp"
-      return 1
-    }
+    "https://api.github.com/repos/${GITHUB_REPO}/commits/${tip_sha}") || {
+      echo "Warning: failed to fetch commit info; will create issue without assignee."
+      commit_resp=""
+  }
 
-  # split body and status (status is last 3 chars)
-  http_status="${resp: -3}"
-  body_content="${resp:: -3}"
+  # Extract author login if present (.author.login). Fall back to committer name/email if not present.
+  author_login=$(echo "$commit_resp" | jq -r '.author.login // empty' 2>/dev/null || true)
+  author_name=$(echo "$commit_resp" | jq -r '.commit.author.name // empty' 2>/dev/null || true)
+  author_email=$(echo "$commit_resp" | jq -r '.commit.author.email // empty' 2>/dev/null || true)
 
-  echo "GitHub API status: $http_status"
-  if [ -n "$body_content" ]; then
-    echo "GitHub API response body: $body_content"
+  if [ -n "$author_login" ]; then
+    echo "Detected GitHub user: ${author_login}"
+  else
+    echo "No GitHub login found for commit author; will not attempt assignment. Using commit author info: ${author_name} <${author_email}>"
   fi
 
-  if [ "$http_status" = "201" ]; then
-    echo "Issue created successfully for ${branch}."
+  # Try creating the issue — prefer to assign if we have author_login
+  if [ -n "$author_login" ]; then
+    payload_with_assignee=$(jq -n --arg t "$title" --arg b "$body_base" --argjson a "[\"$author_login\"]" \
+      '{title: $t, body: $b, assignees: ($a|fromjson)}')
+
+    echo "Attempting to create issue with assignee ${author_login}..."
+    resp=$(curl -w "%{http_code}" -sS -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
+      -H "Authorization: Bearer ${GIT_TOKEN}" \
+      -H "Accept: application/vnd.github+json" \
+      -d "$payload_with_assignee") || {
+        echo "curl failed while attempting to create issue with assignee; will retry without assignee."
+        resp=""
+    }
+
+    http_status="${resp: -3}"
+    body_content="${resp:: -3}"
+
+    echo "Create-with-assignee status: ${http_status}"
+    if [ -n "$body_content" ]; then
+      echo "Response body: $body_content"
+    fi
+
+    # 201 => created successfully with assignee
+    if [ "$http_status" = "201" ]; then
+      echo "Issue created and assigned to ${author_login}."
+      return 0
+    fi
+
+    # 422 likely means validation error (user not assignable)
+    if [ "$http_status" = "422" ]; then
+      echo "Assignment rejected (user may not be assignable). Will retry without assignees and mention the author."
+      # fallthrough to create without assignees below
+    else
+      echo "Unexpected response when creating issue with assignee (status ${http_status}). Will retry without assignee."
+      # fallthrough to create without assignees
+    fi
+  fi
+
+  # Create body that mentions the author if we have their login, otherwise plain body
+  if [ -n "$author_login" ]; then
+    body_mention="@${author_login} — ${body_base}"
+  else
+    body_mention="${body_base}"
+  fi
+
+  payload_no_assignee=$(jq -n --arg t "$title" --arg b "$body_mention" '{title: $t, body: $b}')
+
+  echo "Creating issue without assignees (mentioning author if available)..."
+  resp2=$(curl -w "%{http_code}" -sS -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
+    -H "Authorization: Bearer ${GIT_TOKEN}" \
+    -H "Accept: application/vnd.github+json" \
+    -d "$payload_no_assignee") || {
+      echo "curl failed while attempting to create issue without assignee."
+      resp2=""
+  }
+
+  http_status2="${resp2: -3}"
+  body_content2="${resp2:: -3}"
+
+  echo "Create-without-assignee status: ${http_status2}"
+  if [ -n "$body_content2" ]; then
+    echo "Response body: $body_content2"
+  fi
+
+  if [ "$http_status2" = "201" ]; then
+    echo "Issue created successfully (without assignee)."
     return 0
   fi
 
-  # handle common errors
-  if [ "$http_status" = "401" ] || [ "$http_status" = "403" ]; then
-    echo "ERROR: Unauthorized or forbidden. Token likely lacks required scopes (needs repo and issues)."
-  elif [ "$http_status" = "404" ]; then
-    echo "ERROR: Repo not found. Check GITHUB_REPO value (should be owner/repo)."
-  elif [ "$http_status" -ge 500 ] 2>/dev/null; then
-    echo "Server error (status $http_status). You can retry later."
-  else
-    echo "Unexpected response (status $http_status). See response body above."
-  fi
-
-  return 1
+  # On other failures log and continue (do not fail entire script)
+  echo "Failed to create issue (status ${http_status2}). See response above."
+  return 0
 }
 
 # Iterate branches
