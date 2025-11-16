@@ -67,7 +67,7 @@ echo "Found remote branches:"
 echo "$BRANCHES"
 
 # Helper: create GitHub issue to notify owner
-create_github_issue_assign() {
+create_github_issue() {
   local branch="$1"
   local tip_sha="$2"
   local title="Auto-rebase conflict on branch: ${branch}"
