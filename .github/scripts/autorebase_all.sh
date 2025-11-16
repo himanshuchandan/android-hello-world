@@ -66,17 +66,22 @@ fi
 echo "Found remote branches:"
 echo "$BRANCHES"
 
-# Helper: create GitHub issue to notify owner
+# Helper: create GitHub issue to notify owner (attempt assignment, fallback to mention)
 create_github_issue() {
   local branch="$1"
   local tip_sha="$2"
   local title="Auto-rebase conflict on branch: ${branch}"
 
-  # Compose base body
-  local body_base="Auto-rebase attempted for branch **${branch}** onto **${TARGET}** and encountered conflicts or failed to push.\n\n"
-  body_base+="**Branch tip commit:** ${tip_sha}\n\n"
-  body_base+="Please resolve the conflicts locally and push the updated branch. The workflow aborted the rebase to avoid rewriting in-flight work.\n\n"
-  body_base+="_This issue was created automatically by the rebase workflow._"
+  # Compose base body with real newlines using a heredoc
+  read -r -d '' body_base <<EOF || true
+Auto-rebase attempted for branch **${branch}** onto **${TARGET}** and encountered conflicts or failed to push.
+
+**Branch tip commit:** ${tip_sha}
+
+Please resolve the conflicts locally and push the updated branch. The workflow aborted the rebase to avoid rewriting in-flight work.
+
+_This issue was created automatically by the rebase workflow._
+EOF
 
   echo "Looking up commit author for ${tip_sha}..."
   commit_resp=$(curl -sS -H "Authorization: Bearer ${GIT_TOKEN}" \
@@ -138,9 +143,12 @@ create_github_issue() {
 
   # Create body that mentions the author if we have their login, otherwise plain body
   if [ -n "$author_login" ]; then
-    body_mention="@${author_login} — ${body_base}"
+    # Compose mention body with heredoc to preserve formatting
+    read -r -d '' body_mention <<EOF || true
+@${author_login} — ${body_base}
+EOF
   else
-    body_mention="${body_base}"
+    body_mention="$body_base"
   fi
 
   payload_no_assignee=$(jq -n --arg t "$title" --arg b "$body_mention" '{title: $t, body: $b}')
@@ -212,7 +220,6 @@ for branch in $BRANCHES; do
 
     # Attempt to push with lease
     if git push "$REMOTE" "HEAD:$branch" --force-with-lease; then
-    #if git push "$REMOTE" "HEAD:$branch" --force; then
       echo "Pushed rebased $branch"
     else
       echo "Push failed for $branch — possible remote race. Notifying owner."
