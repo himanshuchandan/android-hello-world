@@ -2,7 +2,7 @@
 # Android Build Environment
 # ------------------------------
 #new change checking rebase feature
-#comment from master branch
+#comment from master branche
 FROM openjdk:17-jdk-slim
 
 # Install required dependencies
