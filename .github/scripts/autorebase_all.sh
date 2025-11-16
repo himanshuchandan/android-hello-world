@@ -76,13 +76,47 @@ create_github_issue() {
   body+="Please resolve the conflicts locally and push the updated branch. The workflow aborted the rebase to avoid rewriting in-flight work.\n\n"
   body+="_This issue was created automatically by the rebase workflow._"
 
+  local payload
   payload=$(jq -n --arg t "$title" --arg b "$body" '{title: $t, body: $b}')
-  curl -s -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
+
+  echo "Creating GitHub issue in repo: ${GITHUB_REPO} (branch: ${branch})"
+
+  # Do a single attempt, capture HTTP status and body
+  resp=$(curl -w "%{http_code}" -sS -X POST "https://api.github.com/repos/${GITHUB_REPO}/issues" \
     -H "Authorization: Bearer ${GIT_TOKEN}" \
     -H "Accept: application/vnd.github+json" \
-    -d "$payload" >/dev/null
+    -d "$payload") || {
+      echo "curl failed when attempting to create issue for ${branch}"
+      echo "curl error output: $resp"
+      return 1
+    }
 
-  echo "Created GitHub issue for branch ${branch}"
+  # split body and status (status is last 3 chars)
+  http_status="${resp: -3}"
+  body_content="${resp:: -3}"
+
+  echo "GitHub API status: $http_status"
+  if [ -n "$body_content" ]; then
+    echo "GitHub API response body: $body_content"
+  fi
+
+  if [ "$http_status" = "201" ]; then
+    echo "Issue created successfully for ${branch}."
+    return 0
+  fi
+
+  # handle common errors
+  if [ "$http_status" = "401" ] || [ "$http_status" = "403" ]; then
+    echo "ERROR: Unauthorized or forbidden. Token likely lacks required scopes (needs repo and issues)."
+  elif [ "$http_status" = "404" ]; then
+    echo "ERROR: Repo not found. Check GITHUB_REPO value (should be owner/repo)."
+  elif [ "$http_status" -ge 500 ] 2>/dev/null; then
+    echo "Server error (status $http_status). You can retry later."
+  else
+    echo "Unexpected response (status $http_status). See response body above."
+  fi
+
+  return 1
 }
 
 # Iterate branches
