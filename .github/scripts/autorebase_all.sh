@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # .github/scripts/autorebase_all.sh
 # Auto-rebase using per-branch git worktrees; robust temp workspace creation + cleanup.
+#comment in master branch
 set -euo pipefail
 
 REMOTE="${GIT_REMOTE:-origin}"
