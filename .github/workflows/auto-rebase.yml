@@ -2,8 +2,8 @@ name: Auto-rebase branches on main update
 
 on:
   push:
-    branches:
-      - master
+    #branches:
+    #  - master
 
 permissions:
   contents: write     # allow pushes
