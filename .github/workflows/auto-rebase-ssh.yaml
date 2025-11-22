@@ -48,7 +48,7 @@ jobs:
           GIT_REMOTE: "origin"
           TARGET_BRANCH: "master"
           BRANCH_WHITELIST_REGEX: "^newww/|^matt/"     # set to your team's regex for initial rollout
-          DRY_RUN: "true"                              # keep true for testing
+          DRY_RUN: "false"                              # keep true for testing
           GIT_AUTHOR_NAME: "ci-rebase-bot"
           GIT_AUTHOR_EMAIL: "ci-rebase-bot@example.com"
         run: |
