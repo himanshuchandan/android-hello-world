@@ -22,7 +22,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y jq
 
       - name: Ensure script is executable
-        run: chmod +x .github/scripts/autorebase_all.sh
+        run: chmod +x .github/scripts/autorebase_ssh.sh
 
       - name: Run autorebase script
         env:
